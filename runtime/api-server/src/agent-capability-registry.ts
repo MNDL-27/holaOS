@@ -1283,6 +1283,20 @@ function delegatedMcpServerNames(manifest: AgentCapabilityManifest): string[] {
   return [...names].sort((left, right) => left.localeCompare(right));
 }
 
+function pushMcpToolAliasLines(
+  lines: string[],
+  manifest: AgentCapabilityManifest,
+  heading: string,
+): void {
+  if (manifest.mcp_tool_aliases.length === 0) {
+    return;
+  }
+  lines.push(heading);
+  for (const alias of manifest.mcp_tool_aliases) {
+    lines.push(`- \`${alias.tool_id}\` -> call \`${alias.callable_name}\``);
+  }
+}
+
 function sortDelegatedOnlyCapabilities(
   capabilities: AgentCapabilityRecord[],
 ): AgentCapabilityRecord[] {
@@ -1374,7 +1388,7 @@ export function renderCapabilityToolRoutingPromptSection(
   if (manifest.mcp_tools.length > 0) {
     ensureHeading();
     lines.push(
-      "MCP-first routing: when surfaced MCP tools already match the user's target app, integration, or data source, use those tools as the primary execution path before falling back to bash, file inspection, or browser exploration.",
+      "MCP-first routing: when surfaced MCP/app tools match the target system or supplied URL, use them before opening the web app, web search, bash, or file inspection.",
     );
     if (manifest.mcp_tool_aliases.length > 0) {
       lines.push(
@@ -1382,10 +1396,10 @@ export function renderCapabilityToolRoutingPromptSection(
       );
     }
     lines.push(
-      "Do not spend the turn rediscovering an app integration from workspace files or config when the current surfaced capability set already includes its MCP tools.",
+      "Do not open that system in the browser, run web search, or rediscover it from files or config when surfaced MCP/app tools already cover it.",
     );
     lines.push(
-      "Use file, config, or browser inspection to debug or verify an MCP/app route only after a relevant surfaced tool call is blocked, fails, or the user explicitly asked for environment inspection.",
+      "Use file, config, browser, or web inspection around an MCP/app route only after a surfaced tool call is blocked, fails, or the user explicitly asked for UI verification or environment inspection.",
     );
     if (
       normalizedSessionKind === "subagent" ||
@@ -1419,12 +1433,7 @@ export function renderCapabilityAvailabilityContextPromptSection(
   if (manifest.mcp_tools.length > 0 || (manifest.context.mcp_server_ids?.length ?? 0) > 0) {
     lines.push("Connected MCP access: available.");
     lines.push("Use surfaced MCP tools when relevant; tool names may be resolved dynamically by the runtime.");
-    if (manifest.mcp_tool_aliases.length > 0) {
-      lines.push("MCP callable tool aliases for this run:");
-      for (const alias of manifest.mcp_tool_aliases) {
-        lines.push(`- \`${alias.tool_id}\` -> call \`${alias.callable_name}\``);
-      }
-    }
+    pushMcpToolAliasLines(lines, manifest, "MCP callable tool aliases for this run:");
   } else {
     lines.push("Connected MCP access: none.");
   }
@@ -1472,8 +1481,8 @@ export function renderDelegatedCapabilityAvailabilityContextPromptSection(
     );
   }
   if (
-    directManifest.mcp_tools.length === 0 &&
-    delegatedManifest.mcp_tools.length > 0
+    delegatedManifest.mcp_tools.length > 0 ||
+    (delegatedManifest.context.mcp_server_ids?.length ?? 0) > 0
   ) {
     const delegatedServers = delegatedMcpServerNames(delegatedManifest);
     if (delegatedServers.length > 0) {
@@ -1483,6 +1492,11 @@ export function renderDelegatedCapabilityAvailabilityContextPromptSection(
           .join(", ")}.`,
       );
     }
+    pushMcpToolAliasLines(
+      lines,
+      delegatedManifest,
+      "Delegated MCP callable tool aliases for routing only:",
+    );
   }
 
   const delegatedOnly = sortDelegatedOnlyCapabilities(

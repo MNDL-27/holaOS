@@ -250,22 +250,24 @@ const BROWSER_OBSERVABILITY_DEFAULT_LIMIT =
 // `browser-pane/import-chromium.ts`. Safari export filename constants
 // moved to `browser-pane/import-browsers.ts`.
 const APP_THEMES = new Set([
-  "amber-minimal-dark",
-  "amber-minimal-light",
-  "cosmic-night-dark",
-  "cosmic-night-light",
-  "sepia-dark",
-  "sepia-light",
-  "clean-slate-dark",
-  "clean-slate-light",
-  "bold-tech-dark",
-  "bold-tech-light",
+  "holaos-dark",
+  "holaos-light",
   "catppuccin-dark",
   "catppuccin-light",
-  "bubblegum-dark",
-  "bubblegum-light",
+  "rose-pine-dark",
+  "rose-pine-light",
+  "solarized-dark",
+  "solarized-light",
+  "nord-dark",
+  "nord-light",
+  "one-dark-pro-dark",
+  "one-dark-pro-light",
+  "gruvbox-dark",
+  "gruvbox-light",
+  "vitesse-dark",
+  "vitesse-light",
 ]);
-const DEFAULT_APP_THEME = "amber-minimal-light";
+const DEFAULT_APP_THEME = "holaos-light";
 const GITHUB_RELEASES_OWNER = "holaboss-ai";
 const GITHUB_RELEASES_REPO = "holaOS-releases";
 const APP_UPDATE_CHECK_INTERVAL_MS = 12 * 60 * 60 * 1000;
@@ -887,6 +889,7 @@ interface RuntimeConfigUpdatePayload {
   modelProxyBaseUrl?: string | null;
   defaultModel?: string | null;
   subagentModel?: string | null;
+  defaultProvider?: string | null;
   defaultBackgroundModel?: string | null;
   defaultEmbeddingModel?: string | null;
   defaultImageModel?: string | null;
@@ -968,7 +971,7 @@ let statusItemTray: Tray | null = null;
 const unresponsiveDesktopWindows = new WeakSet<BrowserWindow>();
 let attachedBrowserTabView: BrowserView | null = null;
 let attachedAppSurfaceView: BrowserView | null = null;
-let currentTheme = "amber-minimal-light";
+let currentTheme = "holaos-light";
 let browserBounds: BrowserBoundsPayload = { x: 0, y: 0, width: 0, height: 0 };
 // Popup state (downloads / history / overflow / address suggestions) lives in
 // `browser-pane/popups.ts`. main.ts holds the module instance below and
@@ -3000,23 +3003,31 @@ interface CronjobListResponsePayload {
 interface CronjobCreatePayload {
   workspace_id: string;
   initiated_by: string;
+  session_id?: string;
   name?: string;
   cron: string;
   description: string;
   instruction?: string;
   enabled?: boolean;
   delivery: CronjobDeliveryPayload;
+  model?: string;
   metadata?: Record<string, unknown>;
 }
 
 interface CronjobUpdatePayload {
+  session_id?: string;
   name?: string;
   cron?: string;
   description?: string;
   instruction?: string;
   enabled?: boolean;
   delivery?: CronjobDeliveryPayload;
+  model?: string;
   metadata?: Record<string, unknown>;
+}
+
+interface CronjobRunNowPayload {
+  model?: string;
 }
 
 interface IntegrationCatalogProviderPayload {
@@ -4704,6 +4715,7 @@ function migrateLocalWorkspacesTable(database: Database.Database) {
 
     CREATE TABLE workspaces (
       id TEXT PRIMARY KEY,
+      workspace_path TEXT NOT NULL UNIQUE,
       name TEXT NOT NULL,
       status TEXT NOT NULL,
       harness TEXT,
@@ -4718,9 +4730,33 @@ function migrateLocalWorkspacesTable(database: Database.Database) {
       updated_at TEXT,
       deleted_at_utc TEXT
     );
+  `);
 
+  const legacyRows = database
+    .prepare(`
+      SELECT
+        id,
+        ${columns.has("workspace_path") ? "workspace_path," : ""}
+        name,
+        status,
+        harness,
+        error_message,
+        onboarding_status,
+        onboarding_session_id,
+        onboarding_completed_at,
+        onboarding_completion_summary,
+        onboarding_requested_at,
+        onboarding_requested_by,
+        created_at,
+        updated_at,
+        deleted_at_utc
+      FROM workspaces_legacy_with_owner
+    `)
+    .all() as Array<Record<string, unknown>>;
+  const insert = database.prepare(`
     INSERT INTO workspaces (
       id,
+      workspace_path,
       name,
       status,
       harness,
@@ -4734,26 +4770,36 @@ function migrateLocalWorkspacesTable(database: Database.Database) {
       created_at,
       updated_at,
       deleted_at_utc
-    )
-    SELECT
-      id,
-      name,
-      status,
-      harness,
-      error_message,
-      onboarding_status,
-      onboarding_session_id,
-      onboarding_completed_at,
-      onboarding_completion_summary,
-      onboarding_requested_at,
-      onboarding_requested_by,
-      created_at,
-      updated_at,
-      deleted_at_utc
-    FROM workspaces_legacy_with_owner;
-
-    DROP TABLE workspaces_legacy_with_owner;
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
+  for (const row of legacyRows) {
+    const rawWorkspacePath =
+      typeof row.workspace_path === "string" ? row.workspace_path.trim() : "";
+    const workspacePath = rawWorkspacePath
+      ? rawWorkspacePath.startsWith("__deleted__/")
+        ? rawWorkspacePath
+        : path.resolve(rawWorkspacePath)
+      : workspaceDirectoryPath(String(row.id ?? ""));
+    insert.run(
+      row.id,
+      workspacePath,
+      row.name,
+      row.status,
+      row.harness ?? null,
+      row.error_message ?? null,
+      row.onboarding_status ?? "not_required",
+      row.onboarding_session_id ?? null,
+      row.onboarding_completed_at ?? null,
+      row.onboarding_completion_summary ?? null,
+      row.onboarding_requested_at ?? null,
+      row.onboarding_requested_by ?? null,
+      row.created_at ?? null,
+      row.updated_at ?? null,
+      row.deleted_at_utc ?? null,
+    );
+  }
+
+  database.exec("DROP TABLE workspaces_legacy_with_owner;");
 }
 
 function migrateRuntimeInstallationStateTable(database: Database.Database) {
@@ -4857,6 +4903,7 @@ async function bootstrapRuntimeDatabase() {
 
       CREATE TABLE IF NOT EXISTS workspaces (
         id TEXT PRIMARY KEY,
+        workspace_path TEXT NOT NULL UNIQUE,
         name TEXT NOT NULL,
         status TEXT NOT NULL,
         harness TEXT,
@@ -6117,6 +6164,7 @@ async function writeRuntimeConfigFile(update: RuntimeConfigUpdatePayload) {
       ["modelProxyBaseUrl", "model_proxy_base_url"],
       ["defaultModel", "default_model"],
       ["subagentModel", "subagent_model"],
+      ["defaultProvider", "default_provider"],
       ["controlPlaneBaseUrl", "control_plane_base_url"],
     ];
 
@@ -6171,6 +6219,7 @@ async function writeRuntimeConfigFile(update: RuntimeConfigUpdatePayload) {
     assignOrDelete(holabossProvider, "base_url", next.model_proxy_base_url);
     assignOrDelete(runtimePayload, "sandbox_id", next.sandbox_id);
     assignOrDelete(runtimePayload, "default_model", next.default_model);
+    assignOrDelete(runtimePayload, "default_provider", next.default_provider);
     const currentSubagents = runtimeConfigObject(
       runtimePayload.subagents ?? runtimePayload.subAgents,
     );
@@ -8608,6 +8657,60 @@ async function clearRuntimeBindingSecrets(reason: string): Promise<void> {
   });
 }
 
+async function clearManagedHolabossDefaultSelection(
+  reason: string,
+): Promise<void> {
+  const currentConfig = await readRuntimeConfigFile();
+  const currentDocument = await readRuntimeConfigDocument();
+  const defaultProviderId = runtimeConfigField(currentConfig.default_provider);
+  const defaultModelToken = normalizeLegacyRuntimeModelToken(
+    runtimeConfigField(currentConfig.default_model),
+  );
+  const subagentModelToken = normalizeLegacyRuntimeModelToken(
+    runtimeConfigField(currentConfig.subagent_model),
+  );
+  const providerGroups = runtimeProviderModelGroups(
+    currentDocument,
+    currentConfig,
+    runtimeModelCatalogState.providerModelGroups,
+  );
+  const holabossGroupHasModelToken = (token: string): boolean =>
+    Boolean(token) &&
+    providerGroups.some(
+      (group) =>
+        isHolabossProviderAlias(group.providerId) &&
+        group.models.some((model) => model.token.trim() === token),
+    );
+  const clearDefaultProvider = isHolabossProviderAlias(defaultProviderId);
+  const clearDefaultModel =
+    clearDefaultProvider ||
+    isHolabossProviderAlias(
+      configuredProviderIdForRuntimeModelToken(defaultModelToken),
+    ) ||
+    holabossGroupHasModelToken(defaultModelToken);
+  const clearSubagentModel =
+    clearDefaultProvider ||
+    isHolabossProviderAlias(
+      configuredProviderIdForRuntimeModelToken(subagentModelToken),
+    ) ||
+    holabossGroupHasModelToken(subagentModelToken);
+  if (!clearDefaultProvider && !clearDefaultModel && !clearSubagentModel) {
+    return;
+  }
+  await writeRuntimeConfigFile({
+    ...(clearDefaultProvider ? { defaultProvider: null } : {}),
+    ...(clearDefaultModel ? { defaultModel: null } : {}),
+    ...(clearSubagentModel ? { subagentModel: null } : {}),
+  });
+  await emitRuntimeConfig();
+  appendRuntimeEventLog({
+    category: "auth",
+    event: "runtime_binding.invalidate_defaults",
+    outcome: "success",
+    detail: reason,
+  });
+}
+
 async function provisionRuntimeBindingForAuthenticatedUser(
   user: AuthUserPayload,
   options?: {
@@ -8765,6 +8868,9 @@ async function ensureRuntimeBindingReadyForWorkspaceFlow(
     if (canUsePersistedRuntimeBindingWithoutAuth(currentConfig)) {
       return;
     }
+    await clearManagedHolabossDefaultSelection(
+      `${reason}:missing_auth_session`,
+    );
     if (runtimeModelProxyApiKeyFromConfig(currentConfig)) {
       await clearRuntimeBindingSecrets(`${reason}:missing_auth_session`);
     }
@@ -9016,6 +9122,9 @@ async function syncPersistedAuthSessionOnStartup(): Promise<void> {
     emitAuthUserUpdated(user);
     if (!user) {
       const currentConfig = await readRuntimeConfigFile();
+      await clearManagedHolabossDefaultSelection(
+        "startup_missing_auth_session",
+      );
       if (runtimeModelProxyApiKeyFromConfig(currentConfig)) {
         await clearRuntimeBindingSecrets("startup_missing_auth_session");
       }
@@ -10028,6 +10137,7 @@ async function listCronjobs(
 async function runCronjobNow(
   workspaceId: string,
   jobId: string,
+  payload?: CronjobRunNowPayload,
 ): Promise<CronjobRunResponsePayload> {
   return requestWorkspaceRuntimeJson<CronjobRunResponsePayload>(workspaceId, {
     method: "POST",
@@ -10035,6 +10145,7 @@ async function runCronjobNow(
     params: {
       workspace_id: workspaceId,
     },
+    payload,
   });
 }
 
@@ -12572,6 +12683,23 @@ async function resolveLocalWorkspaceRoot(
   const session = await resolveWorkspaceRuntimeSession(workspaceId, options);
   return localWorkspaceRootFromSession(session);
 }
+
+async function ensureLocalWorkspaceRuntimeSessionReady(
+  session: WorkspaceRuntimeSessionPayload,
+): Promise<WorkspaceRuntimeSessionPayload> {
+  if (session.location !== "local") {
+    return session;
+  }
+  if (runtimeStatus.status === "running" && session.runtime_base_url.trim()) {
+    return session;
+  }
+  const status = await ensureRuntimeReady();
+  return cacheWorkspaceRuntimeSession({
+    ...session,
+    runtime_base_url: status.url ?? runtimeBaseUrl(),
+  });
+}
+
 async function requestWorkspaceRuntimeJson<T>(
   workspaceId: string,
   {
@@ -12594,9 +12722,11 @@ async function requestWorkspaceRuntimeJson<T>(
   const attempts = method === "GET" || retryTransientErrors ? 3 : 1;
   for (let attempt = 1; attempt <= attempts; attempt += 1) {
     try {
-      const session = await resolveWorkspaceRuntimeSession(safeWorkspaceId, {
-        refresh: attempt > 1,
-      });
+      const session = await ensureLocalWorkspaceRuntimeSessionReady(
+        await resolveWorkspaceRuntimeSession(safeWorkspaceId, {
+          refresh: attempt > 1,
+        }),
+      );
       const url = new URL(`${session.runtime_base_url}${requestPath}`);
       if (params) {
         for (const [key, value] of Object.entries(params)) {
@@ -13931,29 +14061,80 @@ async function getWorkspaceLifecycleViaRuntime(
   });
 }
 
+function outputDisplayPathForArtifactFiltering(
+  output: WorkspaceOutputRecordPayload,
+) {
+  const metadataPath =
+    typeof output.metadata?.file_path === "string"
+      ? output.metadata.file_path.trim()
+      : "";
+  if (metadataPath) {
+    return metadataPath;
+  }
+  const filePath =
+    typeof output.file_path === "string" ? output.file_path.trim() : "";
+  if (filePath) {
+    return filePath;
+  }
+  const title = typeof output.title === "string" ? output.title.trim() : "";
+  if (/[\\/]/.test(title) || /\.[A-Za-z0-9]+$/.test(title)) {
+    return title;
+  }
+  return "";
+}
+
+function outputDisplayPathSegmentsForArtifactFiltering(
+  output: WorkspaceOutputRecordPayload,
+) {
+  const normalizedPath = outputDisplayPathForArtifactFiltering(output)
+    .replace(/[\\/]+/g, "/")
+    .replace(/^\.\//, "")
+    .replace(/^\/+|\/+$/g, "")
+    .toLowerCase();
+  return normalizedPath ? normalizedPath.split("/").filter(Boolean) : [];
+}
+
+function shouldHideWorkspaceManagedArtifactOutput(
+  output: WorkspaceOutputRecordPayload,
+) {
+  const segments = outputDisplayPathSegmentsForArtifactFiltering(output);
+  if (segments.length === 0) {
+    return false;
+  }
+  const fileName = segments[segments.length - 1];
+  return fileName === "agents.md" || segments.includes("skills");
+}
+
 async function listOutputs(
   payload: string | HolabossListOutputsPayload,
 ): Promise<WorkspaceOutputListResponsePayload> {
   const requestPayload =
     typeof payload === "string" ? { workspaceId: payload } : payload;
-  return requestWorkspaceRuntimeJson<WorkspaceOutputListResponsePayload>(
-    requestPayload.workspaceId,
-    {
-      method: "GET",
-      path: "/api/v1/outputs",
-      params: {
-        workspace_id: requestPayload.workspaceId,
-        output_type: requestPayload.outputType ?? undefined,
-        status: requestPayload.status ?? undefined,
-        platform: requestPayload.platform ?? undefined,
-        folder_id: requestPayload.folderId ?? undefined,
-        session_id: requestPayload.sessionId ?? undefined,
-        input_id: requestPayload.inputId ?? undefined,
-        limit: requestPayload.limit ?? 50,
-        offset: requestPayload.offset ?? 0,
+  const response =
+    await requestWorkspaceRuntimeJson<WorkspaceOutputListResponsePayload>(
+      requestPayload.workspaceId,
+      {
+        method: "GET",
+        path: "/api/v1/outputs",
+        params: {
+          workspace_id: requestPayload.workspaceId,
+          output_type: requestPayload.outputType ?? undefined,
+          status: requestPayload.status ?? undefined,
+          platform: requestPayload.platform ?? undefined,
+          folder_id: requestPayload.folderId ?? undefined,
+          session_id: requestPayload.sessionId ?? undefined,
+          input_id: requestPayload.inputId ?? undefined,
+          limit: requestPayload.limit ?? 50,
+          offset: requestPayload.offset ?? 0,
+        },
       },
-    },
-  );
+    );
+  return {
+    ...response,
+    items: response.items.filter(
+      (item) => !shouldHideWorkspaceManagedArtifactOutput(item),
+    ),
+  };
 }
 
 function normalizeWorkspaceSkillId(value: unknown): string | null {
@@ -15786,15 +15967,7 @@ function runtimeUnavailableStatus(hasBundle: boolean): RuntimeStatus {
     return "starting";
   }
   if (runtimeProcess) {
-    const currentStatus = runtimeStatus.status;
-    if (
-      currentStatus === "error" ||
-      currentStatus === "missing" ||
-      currentStatus === "stopped"
-    ) {
-      return "starting";
-    }
-    return currentStatus;
+    return "starting";
   }
   return hasBundle ? "stopped" : "missing";
 }
@@ -21653,6 +21826,7 @@ app.whenReady().then(async () => {
       clearPersistedAuthCookie();
     }
     const runtimeConfig = await readRuntimeConfigFile();
+    await clearManagedHolabossDefaultSelection("auth_sign_out");
     if (
       runtimeConfigIsControlPlaneManaged(runtimeConfig) &&
       runtimeModelProxyApiKeyFromConfig(runtimeConfig)
@@ -22109,8 +22283,8 @@ app.whenReady().then(async () => {
   handleTrustedIpc(
     "workspace:runCronjobNow",
     ["main"],
-    async (_event, workspaceId: string, jobId: string) =>
-      runCronjobNow(workspaceId, jobId),
+    async (_event, workspaceId: string, jobId: string, payload?: CronjobRunNowPayload) =>
+      runCronjobNow(workspaceId, jobId, payload),
   );
   handleTrustedIpc(
     "workspace:updateCronjob",

@@ -3,7 +3,6 @@ import { createPortal } from "react-dom";
 import {
   Check,
   Clock,
-  CircleHelp,
   FolderOpen,
   Inbox as InboxIcon,
   Loader2,
@@ -14,13 +13,9 @@ import {
 } from "lucide-react";
 import { useDesktopAuthSession } from "@/lib/auth/authClient";
 import { Button } from "@/components/ui/button";
-import { Card } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty-state";
+import { StatusDot } from "@/components/ui/status-dot";
 import { ProactiveLifecyclePanel } from "@/components/layout/ProactiveStatusCard";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@/components/ui/tooltip";
 
 export type OperationsDrawerTab = "inbox" | "running";
 
@@ -252,7 +247,7 @@ export function OperationsDrawer({
   }, [activeTab, selectedWorkspaceId]);
 
   return (
-    <aside className="theme-shell neon-border relative flex h-full min-h-0 min-w-[296px] max-w-[336px] flex-col overflow-hidden rounded-xl shadow-subtle-sm">
+    <aside className="relative flex h-full min-h-0 min-w-[296px] max-w-[336px] flex-col overflow-hidden rounded-xl border border-border bg-card">
       <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
         <div className="flex items-center gap-1.5">
           <DrawerTabButton
@@ -633,7 +628,12 @@ function DrawerTabButton({
       <span className="relative">
         {icon}
         {showIndicator ? (
-          <span className="absolute -right-0.5 -top-0.5 size-2.5 rounded-full border-2 border-card bg-destructive" />
+          <StatusDot
+            variant="destructive"
+            size="lg"
+            withRing
+            className="absolute -right-0.5 -top-0.5"
+          />
         ) : null}
       </span>
       <span>{label}</span>
@@ -744,7 +744,7 @@ function InboxPanel({
 
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-3">
           {proposalStatusMessage ? (
-            <div className="mb-3 rounded-[18px] border border-border bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
+            <div className="mb-3 rounded-2xl border border-border bg-muted px-3 py-2 text-xs leading-relaxed text-muted-foreground">
               {proposalStatusMessage}
             </div>
           ) : null}
@@ -790,128 +790,98 @@ function InboxPanel({
             )
           ) : null}
           {!hasWorkspace ? (
-            <EmptyNotice
-              icon={<FolderOpen size={24} strokeWidth={1.5} />}
-              message="Select a workspace to review proposals."
+            <EmptyState
+              size="md"
+              decorated
+              icon={FolderOpen}
+              title="No workspace selected"
+              description="Switch from the top bar to review proposals."
             />
           ) : proposals.length === 0 ? (
-            <EmptyNotice
-              icon={
-                isLoadingProposals ? (
+            isLoadingProposals ? (
+              <EmptyNotice
+                icon={
                   <Loader2
                     size={24}
                     strokeWidth={1.5}
                     className="animate-spin"
                   />
-                ) : (
-                  <InboxIcon size={24} strokeWidth={1.5} />
-                )
-              }
-              message={
-                isLoadingProposals
-                  ? "Loading proposals..."
-                  : "No proposals yet."
-              }
-            />
+                }
+                message="Loading proposals..."
+              />
+            ) : (
+              <EmptyState
+                size="md"
+                decorated
+                icon={InboxIcon}
+                title="Nothing waiting"
+                description="Proposed tasks from the agent appear here."
+              />
+            )
           ) : (
-            <div className="grid gap-2">
+            <div className="divide-y divide-border border-y border-border">
               {proposals.map((proposal) => {
                 const isActing =
                   proposalAction?.proposalId === proposal.proposal_id;
                 return (
-                  <Card
+                  <div
                     key={proposal.proposal_id}
-                    size="sm"
-                    className="gap-2 py-3 ring-border"
+                    className="group flex items-start gap-2.5 px-3 py-2.5"
                   >
-                    <div className="flex items-start justify-between gap-2 px-3">
-                      <div className="min-w-0 flex-1">
-                        <div className="text-xs uppercase text-muted-foreground">
-                          {proposalSourceLabel(proposal.proposal_source)}
-                        </div>
-                        <div className="text-sm font-medium text-foreground">
-                          {proposal.task_name}
-                        </div>
-                      </div>
-                      <div className="flex shrink-0 items-center gap-0.5">
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label={`View proposal details for ${proposal.task_name}`}
-                                onClick={() =>
-                                  setExpandedProposalId(proposal.proposal_id)
-                                }
-                                className="text-muted-foreground hover:text-foreground"
-                              />
-                            }
-                          >
-                            <CircleHelp size={12} />
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">
-                            View details
-                          </TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label="Accept proposal"
-                                onClick={() => onAcceptProposal(proposal)}
-                                disabled={isActing}
-                                className="text-muted-foreground hover:text-primary"
-                              />
-                            }
-                          >
-                            {isActing && proposalAction?.action === "accept" ? (
-                              <Loader2 size={12} className="animate-spin" />
-                            ) : (
-                              <Check size={12} />
-                            )}
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">Accept</TooltipContent>
-                        </Tooltip>
-                        <Tooltip>
-                          <TooltipTrigger
-                            render={
-                              <Button
-                                type="button"
-                                size="icon-xs"
-                                variant="ghost"
-                                aria-label="Dismiss proposal"
-                                onClick={() => onDismissProposal(proposal)}
-                                disabled={isActing}
-                                className="text-muted-foreground hover:text-foreground"
-                              />
-                            }
-                          >
-                            {isActing &&
-                            proposalAction?.action === "dismiss" ? (
-                              <Loader2 size={12} className="animate-spin" />
-                            ) : (
-                              <X size={12} />
-                            )}
-                          </TooltipTrigger>
-                          <TooltipContent side="bottom">Dismiss</TooltipContent>
-                        </Tooltip>
-                      </div>
+                    <StatusDot
+                      variant="warning"
+                      size="sm"
+                      className="mt-1.5 shrink-0"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setExpandedProposalId(proposal.proposal_id)
+                      }
+                      className="-mx-1 flex min-w-0 flex-1 flex-col gap-0.5 rounded-md px-1 text-left transition-colors hover:bg-fg-2"
+                    >
+                      <span className="block w-full truncate text-sm font-medium text-foreground">
+                        {proposal.task_name}
+                      </span>
+                      <span className="block w-full truncate text-xs text-muted-foreground">
+                        {proposalSourceLabel(proposal.proposal_source)} ·{" "}
+                        {relativeTime(proposal.created_at)}
+                      </span>
+                    </button>
+                    <div className="flex shrink-0 items-center gap-0.5">
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Accept proposal"
+                        onClick={() => onAcceptProposal(proposal)}
+                        disabled={isActing}
+                        className="text-muted-foreground hover:text-primary"
+                      >
+                        {isActing && proposalAction?.action === "accept" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <Check size={12} />
+                        )}
+                      </Button>
+                      <Button
+                        type="button"
+                        size="icon-xs"
+                        variant="ghost"
+                        aria-label="Dismiss proposal"
+                        onClick={() => onDismissProposal(proposal)}
+                        disabled={isActing}
+                        className="text-muted-foreground hover:text-foreground"
+                      >
+                        {isActing &&
+                        proposalAction?.action === "dismiss" ? (
+                          <Loader2 size={12} className="animate-spin" />
+                        ) : (
+                          <X size={12} />
+                        )}
+                      </Button>
                     </div>
-                    <div className="line-clamp-2 px-3 text-xs leading-relaxed text-muted-foreground">
-                      {proposal.task_prompt}
-                    </div>
-                    <div className="line-clamp-2 px-3 text-xs leading-relaxed text-muted-foreground">
-                      Why: {proposal.task_generation_rationale}
-                    </div>
-                    <div className="px-3 text-xs text-muted-foreground">
-                      {relativeTime(proposal.created_at)}
-                    </div>
-                  </Card>
+                  </div>
                 );
               })}
             </div>
@@ -996,7 +966,7 @@ function ProposalDetailsDialog({
         role="dialog"
         aria-modal="true"
         aria-label="Proposal details"
-        className="pointer-events-auto relative z-10 flex max-h-[min(760px,calc(100vh-36px))] w-[min(720px,calc(100vw-32px))] min-w-0 flex-col overflow-hidden rounded-[28px] border border-border bg-background shadow-2xl"
+        className="pointer-events-auto relative z-10 flex max-h-[min(760px,calc(100vh-36px))] w-[min(720px,calc(100vw-32px))] min-w-0 flex-col overflow-hidden rounded-3xl border border-border bg-background shadow-2xl"
       >
         <header className="flex items-start justify-between gap-4 border-b border-border px-6 py-5">
           <div className="min-w-0">
@@ -1088,7 +1058,7 @@ function SignedOutInboxNotice({
   isAuthPending: boolean;
 }) {
   return (
-    <div className="rounded-[18px] border border-warning/20 bg-warning/10 px-3 py-2.5">
+    <div className="rounded-2xl border border-warning/20 bg-warning/10 px-3 py-2.5">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="text-xs font-semibold text-foreground">

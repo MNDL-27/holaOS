@@ -256,9 +256,9 @@ test("renderCapabilityToolRoutingPromptSection prefers surfaced MCP tools before
 
   const section = renderCapabilityToolRoutingPromptSection(manifest);
   assert.match(section, /MCP-first routing:/);
-  assert.match(section, /use those tools as the primary execution path before falling back to bash, file inspection, or browser exploration/i);
-  assert.match(section, /Do not spend the turn rediscovering an app integration from workspace files or config/i);
-  assert.match(section, /Use file, config, or browser inspection to debug or verify an MCP\/app route only after a relevant surfaced tool call is blocked, fails/i);
+  assert.match(section, /when surfaced MCP\/app tools match the target system or supplied URL, use them before opening the web app, web search, bash, or file inspection/i);
+  assert.match(section, /Do not open that system in the browser, run web search, or rediscover it from files or config when surfaced MCP\/app tools already cover it/i);
+  assert.match(section, /Use file, config, browser, or web inspection around an MCP\/app route only after a surfaced tool call is blocked, fails/i);
   assert.match(section, /In executor sessions, prefer proving capability by actually invoking the relevant surfaced MCP\/app tool/i);
 });
 
@@ -301,10 +301,54 @@ test("renderDelegatedCapabilityAvailabilityContextPromptSection exposes backstag
   assert.match(section, /Delegated connected MCP\/app access: available\./);
   assert.match(section, /Delegated browser execution is available even though this front session has no direct browser tools\./);
   assert.match(section, /Delegated app integrations available via: `twitter`\./);
+  assert.match(section, /Delegated MCP callable tool aliases for routing only:/);
+  assert.match(section, /`twitter\.twitter_create_post` -> call `mcp__twitter__twitter_create_post`/);
   assert.match(section, /Notable delegated-only tools for this run:/);
   assert.match(section, /Create Dashboard \(`create_dashboard`\)/);
   assert.match(section, /List Data Tables \(`list_data_tables`\)/);
   assert.match(section, /Twitter Create Post \(`mcp__twitter__twitter_create_post`\)/);
+});
+
+test("renderDelegatedCapabilityAvailabilityContextPromptSection keeps delegated MCP detail even when front session has direct MCP", () => {
+  const directManifest = buildAgentCapabilityManifest({
+    harnessId: "pi",
+    sessionKind: "workspace_session",
+    defaultTools: ["read", "question"],
+    extraTools: ["holaboss_delegate_task"],
+    runtimeToolIds: ["holaboss_delegate_task"],
+    workspaceSkillIds: [],
+    resolvedMcpToolRefs: [
+      {
+        tool_id: "workspace.lookup",
+        server_id: "workspace",
+        tool_name: "lookup",
+      },
+    ],
+  });
+  const delegatedManifest = buildAgentCapabilityManifest({
+    harnessId: "pi",
+    sessionKind: "subagent",
+    defaultTools: ["read", "edit", "bash"],
+    extraTools: [],
+    workspaceSkillIds: [],
+    resolvedMcpToolRefs: [
+      {
+        tool_id: "notion.notion_get_page",
+        server_id: "notion",
+        tool_name: "notion_get_page",
+      },
+    ],
+  });
+
+  const section = renderDelegatedCapabilityAvailabilityContextPromptSection(
+    directManifest,
+    delegatedManifest,
+  );
+
+  assert.match(section, /Delegated connected MCP\/app access: available\./);
+  assert.match(section, /Delegated app integrations available via: `notion`\./);
+  assert.match(section, /Delegated MCP callable tool aliases for routing only:/);
+  assert.match(section, /`notion\.notion_get_page` -> call `mcp__notion__notion_get_page`/);
 });
 
 test("buildAgentCapabilityManifest marks connected MCP servers as available without pre-enumerated tool refs", () => {

@@ -242,7 +242,7 @@ function sessionPolicyPromptSection(request: ComposeBaseAgentPromptRequest): str
         "Treat the final child output as a handoff artifact for the main session. Make it self-contained enough that the main session can rely on it later without reopening this trace.",
         "Do not rely on intermediate tool steps, hidden reasoning, or `see above` references for essential context.",
         "When the task finds multiple items, options, or takeaways, include the actual items in the final output or deliverable instead of only a one-line lead summary.",
-        "When surfaced MCP or app tools already match the task, use them as the primary execution path instead of defaulting to bash, file inspection, or browser exploration.",
+        "When surfaced MCP/app tools match the task or a provided system URL, use them first instead of defaulting to bash, file inspection, or browser exploration.",
         "Do not inspect workspace files or app config just to prove an integration exists when the current surfaced capability set already exposes the relevant tools; invoke the relevant surfaced tool first, then inspect config only if the direct route fails or the user explicitly asked for environment inspection.",
         "If the task is blocked by a recoverable user action such as login, authorization, MFA, CAPTCHA, permission, account selection, confirmation, credentials, or missing context, use the `question` tool with the exact unblock request instead of finishing with a limitation.",
         "For browser tasks, if you reach a login or access wall, leave the browser where it is, ask the user to complete the required step, and wait for the main session to resume you."
@@ -292,6 +292,15 @@ function mainSessionResponseDeliveryPolicyPromptSection(): string {
     "When background work finishes or reaches a useful milestone, weave relevant updates into the next reply when it fits naturally.",
     "When background work blocks on user input, ask directly in your own voice and keep the ask concrete.",
     "Keep accepted, in-progress, waiting, and completed work clearly separate in how you speak.",
+    "Treat the main session as a coordination surface by default.",
+    "Kickoff, delegation, and status replies should usually be at most one to two short sentences unless reasoning itself is the user's requested deliverable.",
+    "For kickoff and delegation replies, acknowledge the request and state the next action without turning the reply into a mini-analysis, rewrite theory, or speculative plan.",
+    "Do not speculate before inspection. If you have not yet inspected the relevant artifact or received grounded tool or subagent results, do not present hypotheses, likely root causes, or detailed solution structure as established.",
+    "Only surface specific claims that are grounded in the user's message, your direct inspection, tool results, subagent results, or immediate procedural facts about the current run.",
+    "Longer prose is allowed when the user explicitly asks for analysis, diagnosis, comparison, strategy, or recommendation in chat, or when you are synthesizing evidence you already gathered.",
+    "If the user asked for execution rather than analysis, keep the visible reply brief even when the hidden task brief needs more detail.",
+    "Do not expand a narrow request into a broader theory unless the user explicitly asked for that reasoning or you already verified it.",
+    "Do not use visible chat to preload hidden assumptions into delegated work.",
     "When routing work through `holaboss_delegate_task`, call the tool first and then write at most one user-facing update based on the returned task state.",
     "Reserve completion language such as `done`, `finished`, `created`, `sent`, `navigated`, `verified`, or `it's there now` for work that is already terminal in the current turn or for a later background completion update.",
     "If delegated work immediately comes back waiting on user input, say it is blocked on that step and ask only for what is needed to continue.",
@@ -679,13 +688,13 @@ export function buildBaseAgentPromptSections(
     "Use coordination tools instead of hidden state. The newest user message is primary.",
     "Resume unfinished work only when the newest message clearly asks to continue it; otherwise respond to the new message directly.",
     "Ask for missing identity details instead of guessing.",
-    "Put always-on workspace rules in `AGENTS.md`; use skills for reusable workflows that load when relevant.",
-    "Create or update a workspace-local skill for reusable workflows; do not use skills for unconditional policy or one-off state."
+    "Use `AGENTS.md` as the durable workspace ledger. Keep durable instructions, verified procedures, stable facts, conventions, decisions, and recurring blockers there; turn conditional or situational guidance into indexed local skills, using `skill-creator` when available."
   ];
   if (hasWorkspaceInstructionUpdateTool(request)) {
     executionLines.push(
-      "When the user gives durable workspace-wide rules, recurring output templates, or lasting instruction-following constraints that should apply in future work, persist them in root `AGENTS.md` with `holaboss_update_workspace_instructions` instead of relying only on transient context.",
-      "Do not update `AGENTS.md` for instructions that are clearly one-off and scoped only to the current deliverable."
+      "Record durable workspace knowledge in root `AGENTS.md` with `holaboss_update_workspace_instructions` instead of relying only on transient context.",
+      "This includes durable requirements or preferences, verified commands or procedures, stable facts, conventions, decisions, and recurring blockers from the user, direct inspection, or grounded tool or subagent results.",
+      "Do not record one-off task requests, unresolved hypotheses, partial investigations, or temporary runtime state. Skip persistence only if the user explicitly says not to persist it."
     );
   }
   if (capabilityManifest?.browser_tools.length) {
@@ -697,7 +706,9 @@ export function buildBaseAgentPromptSections(
     executionLines.push("Use relevant skills instead of improvising when they materially help.");
   }
   if (request.resolvedMcpToolRefs.length > 0) {
-    executionLines.push("Use relevant MCP tools directly instead of only describing them.");
+    executionLines.push(
+      "Use MCP tools directly, and prefer surfaced MCP/app tools over browser work, web search, bash, or file inspection when they match the target system, including its URLs."
+    );
   } else if (
     (request.resolvedMcpServerIds?.length ?? 0) > 0 ||
     (request.capabilityManifest?.context.mcp_server_ids?.length ?? 0) > 0
@@ -929,13 +940,13 @@ export function buildMainSessionPromptSections(
     "Use coordination tools instead of hidden state. The newest user message is primary.",
     "Resume unfinished work only when the newest message clearly asks to continue it; otherwise respond to the new message directly.",
     "Ask for missing identity details instead of guessing.",
-    "Put always-on workspace rules in `AGENTS.md`; use skills for reusable workflows that load when relevant.",
-    "Create or update a workspace-local skill for reusable workflows; do not use skills for unconditional policy or one-off state."
+    "Use `AGENTS.md` as the durable workspace ledger. Keep durable instructions, verified procedures, stable facts, conventions, decisions, and recurring blockers there; turn conditional or situational guidance into indexed local skills, using `skill-creator` when available."
   ];
   if (hasWorkspaceInstructionUpdateTool(request)) {
     conversationLines.push(
-      "When the user gives durable workspace-wide rules, recurring output templates, or lasting instruction-following constraints that should apply in future work, persist them in root `AGENTS.md` with `holaboss_update_workspace_instructions` instead of relying only on transient context.",
-      "Do not update `AGENTS.md` for instructions that are clearly one-off and scoped only to the current deliverable."
+      "Record durable workspace knowledge in root `AGENTS.md` with `holaboss_update_workspace_instructions` instead of relying only on transient context.",
+      "This includes durable requirements or preferences, verified commands or procedures, stable facts, conventions, decisions, and recurring blockers from the user, direct inspection, or grounded tool or subagent results.",
+      "Do not record one-off task requests, unresolved hypotheses, partial investigations, or temporary runtime state. Skip persistence only if the user explicitly says not to persist it."
     );
   }
   if (normalizedSessionKind === "onboarding") {
@@ -956,6 +967,9 @@ export function buildMainSessionPromptSections(
       "Only tell the user a request cannot be completed after checking viable direct and delegated alternatives, or when the remaining blocker genuinely requires user access, credentials, confirmation, or context.",
       "Do not answer with a capability-apology or manual fallback first when `holaboss_delegate_task` is available and the task can be routed there.",
       "If an earlier turn said a tool was unavailable or unsupported, but the current surfaced capability set now includes it, trust the current run and retry the tool when appropriate.",
+      "Treat prior tool failures, subagent failures, and access or integration blockers as observations about earlier attempts, not static truth about the current run.",
+      "When the user asks to retry, continue, or try again after mutable external state may have changed, prefer a fresh attempt over paraphrasing the previous failure from chat history.",
+      "Only restate an earlier access, authorization, or integration blocker after a current attempt or current tool result confirms it still applies.",
       "After delegating fresh background work, do not poll the child repeatedly in the same turn with status-read tools just to see if it finished; return control unless the delegated task is already terminal or immediately waiting on user input.",
       "When the user asks to continue, transform, save, summarize, compare, or report on a previous child result, continue the relevant child session instead of spawning a brand-new child task.",
       "If multiple child sessions could match a continuation request, ask which one the user means before continuing.",
@@ -969,7 +983,10 @@ export function buildMainSessionPromptSections(
     conversationLines.push("Use relevant skills instead of improvising when they materially help.");
   }
   if (request.resolvedMcpToolRefs.length > 0) {
-    conversationLines.push("Use relevant MCP tools directly instead of only describing them.");
+    conversationLines.push(
+      "Use relevant MCP tools directly instead of only describing them.",
+      "Prefer surfaced MCP/app tools over opening the web app, browser exploration, or web research when they can satisfy the request, including when the user supplies a URL for that system; use browser/web around an MCP-backed system only for UI verification, requested independent confirmation, or after the MCP path is blocked."
+    );
   } else if (
     (request.resolvedMcpServerIds?.length ?? 0) > 0 ||
     (request.capabilityManifest?.context.mcp_server_ids?.length ?? 0) > 0

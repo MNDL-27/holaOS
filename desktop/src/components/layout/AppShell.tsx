@@ -1,12 +1,14 @@
 import {
   ArrowLeft,
-  Bot,
   Clock3,
   Folder,
   Globe,
   Inbox,
   LayoutGrid,
   Loader2,
+  MessageCircle,
+  PanelRightClose,
+  PanelRightOpen,
 } from "lucide-react";
 import {
   type PointerEvent as ReactPointerEvent,
@@ -23,7 +25,7 @@ import {
   type OperationsDrawerTab,
   OperationsInboxPane,
 } from "@/components/layout/OperationsDrawer";
-import { SettingsDialog } from "@/components/layout/SettingsDialog";
+import { SettingsScreenRoot } from "@/components/layout/SettingsScreenRoot";
 import { TopTabsBar } from "@/components/layout/TopTabsBar";
 import { WorkspaceControlCenter } from "@/components/layout/WorkspaceControlCenter";
 import { WorkspaceAppsDialog } from "@/components/layout/WorkspaceAppsDialog";
@@ -49,6 +51,7 @@ import { UpdateReminder } from "@/components/ui/UpdateReminder";
 import { StoplightProvider } from "@/lib/StoplightContext";
 import { holabossLogoUrl } from "@/lib/assetPaths";
 import { type ExplorerAttachmentDragPayload } from "@/lib/attachmentDrag";
+import { CHAT_LAYOUT } from "@/lib/chatLayout";
 import { DesktopBillingProvider } from "@/lib/billing/useDesktopBilling";
 import {
   pushRendererSentryActivity,
@@ -84,20 +87,22 @@ const CONTROL_CENTER_CARDS_PER_ROW_STORAGE_KEY =
 const CONTROL_CENTER_WORKSPACE_CARD_ORDER_STORAGE_KEY =
   "holaboss-control-center-workspace-card-order-v1";
 const THEMES = [
-  "amber-minimal-dark",
-  "amber-minimal-light",
-  "cosmic-night-dark",
-  "cosmic-night-light",
-  "sepia-dark",
-  "sepia-light",
-  "clean-slate-dark",
-  "clean-slate-light",
-  "bold-tech-dark",
-  "bold-tech-light",
+  "holaos-dark",
+  "holaos-light",
   "catppuccin-dark",
   "catppuccin-light",
-  "bubblegum-dark",
-  "bubblegum-light",
+  "rose-pine-dark",
+  "rose-pine-light",
+  "solarized-dark",
+  "solarized-light",
+  "nord-dark",
+  "nord-light",
+  "one-dark-pro-dark",
+  "one-dark-pro-light",
+  "gruvbox-dark",
+  "gruvbox-light",
+  "vitesse-dark",
+  "vitesse-light",
 ] as const;
 const MIN_EXPLORER_PANEL_WIDTH = 220;
 const MAX_EXPLORER_PANEL_WIDTH = 480;
@@ -186,13 +191,14 @@ function isAppTheme(value: string): value is AppTheme {
 // Appearance model — two orthogonal axes combined into the legacy AppTheme
 // string for Electron IPC and `data-theme` application.
 export const THEME_VARIANTS = [
-  "amber-minimal",
-  "cosmic-night",
-  "sepia",
-  "clean-slate",
-  "bold-tech",
+  "holaos",
   "catppuccin",
-  "bubblegum",
+  "rose-pine",
+  "solarized",
+  "nord",
+  "one-dark-pro",
+  "gruvbox",
+  "vitesse",
 ] as const;
 
 export type ThemeVariant = (typeof THEME_VARIANTS)[number];
@@ -224,8 +230,7 @@ function isSettingsPaneSection(value: string): value is UiSettingsPaneSection {
     value === "providers" ||
     value === "integrations" ||
     value === "submissions" ||
-    value === "settings" ||
-    value === "about"
+    value === "settings"
   );
 }
 
@@ -852,7 +857,7 @@ function loadSpaceWorkspacePanelCollapsed(): boolean {
     // ignore invalid persisted layout state
   }
 
-  return false;
+  return true;
 }
 
 function loadControlCenterCardsPerRow(): ControlCenterCardsPerRow {
@@ -1015,7 +1020,7 @@ function loadThemeVariant(): ThemeVariant {
   } catch {
     // ignore
   }
-  return "amber-minimal";
+  return "holaos";
 }
 
 function normalizeDevAppUpdatePreviewMode(
@@ -1224,7 +1229,7 @@ function WorkspaceBootstrapPane({
         <div className="relative flex h-16 w-16 items-center justify-center">
           <div
             aria-hidden="true"
-            className="absolute inset-0 rounded-[22px] blur-2xl"
+            className="absolute inset-0 rounded-2xl blur-2xl"
             style={{
               background:
                 "radial-gradient(circle, color-mix(in srgb, var(--primary) 55%, transparent), transparent 70%)",
@@ -1322,7 +1327,7 @@ function FocusPlaceholder({
   description: string;
 }) {
   return (
-    <section className="theme-shell soft-vignette neon-border relative flex h-full min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-xl shadow-subtle-sm">
+    <section className="relative flex h-full min-h-0 min-w-0 items-center justify-center overflow-hidden rounded-xl border border-border bg-card">
       <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top,rgba(87,255,173,0.08),transparent_45%)]" />
       <div className="relative max-w-[520px] px-8 text-center">
         <div className="text-[10px] uppercase text-primary">{eyebrow}</div>
@@ -1430,6 +1435,14 @@ function AppShellContent() {
   const [devAppUpdatePreviewMode, setDevAppUpdatePreviewMode] =
     useState<DevAppUpdatePreviewMode>(loadDevAppUpdatePreviewMode);
   const [settingsDialogOpen, setSettingsDialogOpen] = useState(false);
+  // Decoupled from `settingsDialogOpen` so the panel stays mounted long
+  // enough for the exit animation to finish before unmount.
+  const [settingsDialogRendered, setSettingsDialogRendered] = useState(false);
+  useEffect(() => {
+    if (settingsDialogOpen) {
+      setSettingsDialogRendered(true);
+    }
+  }, [settingsDialogOpen]);
   const [settingsDialogSection, setSettingsDialogSection] =
     useState<UiSettingsPaneSection>("settings");
   const [publishOpen, setPublishOpen] = useState(false);
@@ -1456,7 +1469,6 @@ function AppShellContent() {
     chatBrowserJumpRequestKeysBySessionId,
     setChatBrowserJumpRequestKeysBySessionId,
   ] = useState<Record<string, number>>({});
-  const [browserDisplayFlashNonce, setBrowserDisplayFlashNonce] = useState(0);
   const [
     chatComposerDraftTextByWorkspace,
     setChatComposerDraftTextByWorkspace,
@@ -1474,6 +1486,7 @@ function AppShellContent() {
   const spaceExplorerSlideInClass = "slide-in-from-right-3";
   const [spaceWorkspacePanelCollapsed, setSpaceWorkspacePanelCollapsed] =
     useState(loadSpaceWorkspacePanelCollapsed);
+  const [spaceBrowserFullscreen, setSpaceBrowserFullscreen] = useState(false);
   const [spaceBrowserSpace, setSpaceBrowserSpace] =
     useState<BrowserSpaceId>("user");
   const [spaceDisplayView, setSpaceDisplayView] = useState<SpaceDisplayView>({
@@ -1608,7 +1621,7 @@ function AppShellContent() {
   filesPaneWidthRef.current = filesPaneWidth;
   browserPaneWidthRef.current = browserPaneWidth;
   spaceVisibilityRef.current = spaceVisibility;
-  const effectiveSpaceWorkspacePanelCollapsed = false;
+  const effectiveSpaceWorkspacePanelCollapsed = spaceWorkspacePanelCollapsed;
 
   const proactiveHeartbeatWorkspaceSyncKey = useMemo(
     () =>
@@ -2161,6 +2174,7 @@ function AppShellContent() {
           setSpaceExplorerMode("browser");
           setSpaceBrowserSpace(targetBrowserSpace);
           setSpaceDisplayView({ type: "browser" });
+          setSpaceWorkspacePanelCollapsed(false);
           setSpaceVisibility((previous) => ({
             ...previous,
             browser: true,
@@ -2618,7 +2632,6 @@ function AppShellContent() {
         .setActiveWorkspace(selectedWorkspaceId, "agent", normalizedSessionId)
         .catch(() => undefined);
       consumeChatBrowserJumpRequest(normalizedSessionId, requestKey);
-      setBrowserDisplayFlashNonce((current) => current + 1);
     },
     [consumeChatBrowserJumpRequest, revealBrowserPane, selectedWorkspaceId],
   );
@@ -2775,13 +2788,6 @@ function AppShellContent() {
       SPACE_WORKSPACE_PANEL_COLLAPSED_STORAGE_KEY,
       spaceWorkspacePanelCollapsed ? "1" : "0",
     );
-  }, [spaceWorkspacePanelCollapsed]);
-
-  useEffect(() => {
-    if (!spaceWorkspacePanelCollapsed) {
-      return;
-    }
-    setSpaceWorkspacePanelCollapsed(false);
   }, [spaceWorkspacePanelCollapsed]);
 
   useEffect(() => {
@@ -3406,7 +3412,7 @@ function AppShellContent() {
         requestKey: nextChatSessionOpenRequestKey(),
       });
       setChatComposerPrefillRequest({
-        text: "Create a cronjob for ",
+        text: "Create a schedule for ",
         requestKey: nextChatComposerPrefillRequestKey(),
         mode: "replace",
       });
@@ -3434,8 +3440,6 @@ function AppShellContent() {
 
       const jobName =
         job.name?.trim() || job.description?.trim() || "Untitled schedule";
-      const instruction =
-        job.instruction?.trim() || job.description?.trim() || "";
       setActiveShellView("space");
       setSpaceVisibility((previous) => ({
         ...previous,
@@ -3449,10 +3453,13 @@ function AppShellContent() {
         parentSessionId: null,
         requestKey: nextChatSessionOpenRequestKey(),
       });
+      // Lean prefill — the agent already has tool access to every
+      // schedule, so it can fetch the cron / instruction / id by
+      // name. Stuffing all that into the composer made the input
+      // almost-impossible to edit (long pre-text in a single-line
+      // composer). Now the user types only what they want to change.
       setChatComposerPrefillRequest({
-        text:
-          `Edit cronjob "${jobName}" (id: ${job.id}). Current cron: ${job.cron}. ` +
-          `Current instruction: ${instruction}\n\nUpdate it to: `,
+        text: `Edit "${jobName}": `,
         requestKey: nextChatComposerPrefillRequestKey(),
         mode: "replace",
       });
@@ -4112,6 +4119,22 @@ function AppShellContent() {
   }, [selectedWorkspaceId, spaceDisplayView]);
 
   useEffect(() => {
+    if (spaceBrowserFullscreen && spaceDisplayView.type !== "browser") {
+      setSpaceBrowserFullscreen(false);
+    }
+  }, [spaceBrowserFullscreen, spaceDisplayView.type]);
+
+  const toggleSpaceBrowserFullscreen = useCallback(() => {
+    setSpaceBrowserFullscreen((prev) => {
+      const next = !prev;
+      if (next) {
+        setSpaceWorkspacePanelCollapsed(false);
+      }
+      return next;
+    });
+  }, []);
+
+  useEffect(() => {
     if (!selectedWorkspaceId) {
       setSpaceExplorerMode("browser");
       setSpaceDisplayView({ type: "browser" });
@@ -4365,12 +4388,16 @@ function AppShellContent() {
   );
   const shouldSuspendBrowserNativeView =
     workspaceSwitcherOpen ||
-    settingsDialogOpen ||
+    // `Rendered` (not `Open`) — keeps the webview detached until the
+    // exit animation finishes; otherwise the webview re-attaches behind
+    // the still-animating panel and the user sees a layout shudder.
+    settingsDialogRendered ||
     taskProposalDetailsDialogOpen ||
     chatImagePreviewOpen ||
     workspaceAppsDialogOpen ||
     createWorkspacePanelOpen ||
-    publishOpen;
+    publishOpen ||
+    effectiveSpaceWorkspacePanelCollapsed;
   const runtimeStartupBlockedDetail = runtimeStartupBlockedMessage(
     runtimeStatus,
     workspaceBlockingReason || workspaceErrorMessage,
@@ -4426,9 +4453,12 @@ function AppShellContent() {
               </Button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`mx-auto w-full ${CHAT_LAYOUT.contentMaxWidth} min-h-0 flex-1 overflow-hidden`}
+          >
             <AutomationsPane
               workspaceId={selectedWorkspaceId}
+              composerModel={currentComposerSelectedModel(runtimeConfig)}
               emptyWorkspaceMessage="Choose a workspace from the top bar to view and manage automations."
               onOpenRunSession={(sessionId) =>
                 handleOpenAutomationRunSession(sessionId, selectedWorkspaceId)
@@ -4465,7 +4495,9 @@ function AppShellContent() {
               </Button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`mx-auto w-full ${CHAT_LAYOUT.contentMaxWidth} min-h-0 flex-1 overflow-hidden`}
+          >
             <OperationsInboxPane
               proposals={taskProposals}
               proactiveStatus={proactiveStatus}
@@ -4518,7 +4550,7 @@ function AppShellContent() {
           <div className="shrink-0 border-b border-border px-4 py-2.5 sm:px-5">
             <div className="flex items-center justify-between gap-3">
               <div className="inline-flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">
-                <Bot size={14} className="shrink-0 text-muted-foreground" />
+                <MessageCircle size={14} className="shrink-0 text-muted-foreground" />
                 <span className="truncate">Sessions</span>
               </div>
               <Button
@@ -4531,7 +4563,9 @@ function AppShellContent() {
               </Button>
             </div>
           </div>
-          <div className="min-h-0 flex-1 overflow-hidden">
+          <div
+            className={`mx-auto w-full ${CHAT_LAYOUT.contentMaxWidth} min-h-0 flex-1 overflow-hidden`}
+          >
             <SubagentSessionsPane
               workspaceId={selectedWorkspaceId}
               variant="full"
@@ -4711,8 +4745,9 @@ function AppShellContent() {
           browserSpace={spaceBrowserSpace}
           suspendNativeView={shouldSuspendBrowserNativeView}
           layoutSyncKey={spaceDisplayLayoutSyncKey}
-          jumpPulseKey={browserDisplayFlashNonce}
           embedded
+          fullscreen={spaceBrowserFullscreen}
+          onToggleFullscreen={toggleSpaceBrowserFullscreen}
         />
       );
     }
@@ -4766,17 +4801,18 @@ function AppShellContent() {
   }, [
     activeApp,
     activeAppId,
-    browserDisplayFlashNonce,
     handleMissingInternalResource,
     handleOpenLinkInNewAppBrowserTab,
     hasSelectedWorkspace,
     installedApps,
     shouldSuspendBrowserNativeView,
     spaceAgentPaneWidth,
+    spaceBrowserFullscreen,
     spaceBrowserSpace,
     spaceDisplayLayoutSyncKey,
     spaceDisplayView,
     spaceExplorerMode,
+    toggleSpaceBrowserFullscreen,
   ]);
 
   const spacePanes = useMemo(
@@ -5128,7 +5164,7 @@ function AppShellContent() {
         data-container="shell"
         className="fixed inset-0 h-screen overflow-hidden text-foreground"
       >
-      <div className="theme-grid pointer-events-none absolute inset-0 bg-noise-grid bg-[size:22px_22px]" />
+      <div className="pointer-events-none absolute inset-0 bg-noise-grid bg-[size:22px_22px] opacity-[0.04]" />
       <div className="theme-orb-primary pointer-events-none absolute -left-32 -top-32 h-80 w-80 rounded-full blur-3xl" />
       <div className="theme-orb-secondary pointer-events-none absolute -bottom-40 right-12 h-96 w-96 rounded-full blur-3xl" />
 
@@ -5229,7 +5265,13 @@ function AppShellContent() {
                   >
                     <section
                       id="space-workspace-panel"
-                      className="flex min-h-0 min-w-0 flex-1 overflow-hidden rounded-xl border border-border bg-card shadow-md backdrop-blur-sm"
+                      className={`flex min-h-0 min-w-0 ${
+                        effectiveSpaceWorkspacePanelCollapsed
+                          ? "mr-1.5 shrink-0"
+                          : "flex-1"
+                      } overflow-hidden rounded-xl border border-border bg-card shadow-md ${
+                        spaceBrowserFullscreen ? "" : "backdrop-blur-sm"
+                      } transition-[margin] duration-200 ease-out`}
                     >
                       <div
                         className="shrink-0 overflow-hidden border-r border-border bg-card"
@@ -5280,6 +5322,7 @@ function AppShellContent() {
                                         } else {
                                           restoreLastSpaceFileDisplayView();
                                         }
+                                        setSpaceWorkspacePanelCollapsed(false);
                                       }}
                                       aria-label={`Open ${label.toLowerCase()} explorer`}
                                       aria-pressed={isActive}
@@ -5305,25 +5348,75 @@ function AppShellContent() {
                               </Tooltip>
                             );
                           })}
+                          <div className="flex-1" />
+                          <Tooltip>
+                            <TooltipTrigger
+                              render={
+                                <Button
+                                  variant="ghost"
+                                  size="icon"
+                                  onClick={() =>
+                                    setSpaceWorkspacePanelCollapsed(
+                                      (prev) => !prev,
+                                    )
+                                  }
+                                  aria-label={
+                                    effectiveSpaceWorkspacePanelCollapsed
+                                      ? "Show preview"
+                                      : "Hide preview"
+                                  }
+                                  className="text-muted-foreground hover:bg-accent hover:text-foreground"
+                                >
+                                  {effectiveSpaceWorkspacePanelCollapsed ? (
+                                    <PanelRightOpen />
+                                  ) : (
+                                    <PanelRightClose />
+                                  )}
+                                </Button>
+                              }
+                            />
+                            <TooltipContent
+                              side="right"
+                              align="center"
+                              className="py-1"
+                            >
+                              {effectiveSpaceWorkspacePanelCollapsed
+                                ? "Show preview"
+                                : "Hide preview"}
+                            </TooltipContent>
+                          </Tooltip>
                         </nav>
                       </div>
 
                       <div
-                        className="relative shrink-0"
-                        style={{ width: `${filesPaneWidth}px` }}
+                        className="relative shrink-0 overflow-hidden transition-[width] duration-200 ease-out"
+                        style={{
+                          width: effectiveSpaceWorkspacePanelCollapsed
+                            ? 0
+                            : `${filesPaneWidth}px`,
+                          willChange: "width",
+                          contain: "layout paint",
+                        }}
                       >
-                        <div
-                          role="separator"
-                          aria-label="Resize explorer panel"
-                          aria-orientation="vertical"
-                          onPointerDown={startExplorerPanelResize}
-                          className="group absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center"
-                        >
-                          <div className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/8 opacity-0 transition duration-150 group-hover:opacity-100" />
-                        </div>
+                        {effectiveSpaceWorkspacePanelCollapsed ? null : (
+                          <div
+                            role="separator"
+                            aria-label="Resize explorer panel"
+                            aria-orientation="vertical"
+                            onPointerDown={startExplorerPanelResize}
+                            className="group absolute inset-y-0 -right-1 z-20 flex w-2 cursor-col-resize touch-none items-center justify-center"
+                          >
+                            <div className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/8 opacity-0 transition duration-150 group-hover:opacity-100" />
+                          </div>
+                        )}
                         <div
                           id="space-explorer-panel"
-                          className="relative flex h-full min-h-0 min-w-0 flex-col overflow-hidden border-r border-border bg-card"
+                          style={{ width: `${filesPaneWidth}px` }}
+                          className={`relative flex h-full min-h-0 flex-col overflow-hidden bg-card ${
+                            effectiveSpaceWorkspacePanelCollapsed
+                              ? ""
+                              : "border-r border-border"
+                          }`}
                         >
                           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
                             <div
@@ -5358,6 +5451,7 @@ function AppShellContent() {
                                       surface: "file",
                                       resourceId: path,
                                     });
+                                    setSpaceWorkspacePanelCollapsed(false);
                                   }}
                                 />
                               ) : spaceExplorerMode === "applications" ? (
@@ -5381,10 +5475,12 @@ function AppShellContent() {
                                     setSpaceDisplayView({
                                       type: "browser",
                                     });
+                                    setSpaceWorkspacePanelCollapsed(false);
                                   }}
-                                  onActivateDisplay={() =>
-                                    setSpaceDisplayView({ type: "browser" })
-                                  }
+                                  onActivateDisplay={() => {
+                                    setSpaceDisplayView({ type: "browser" });
+                                    setSpaceWorkspacePanelCollapsed(false);
+                                  }}
                                   hasPendingAgentJump={hasPendingAgentJump}
                                 />
                               ) : null}
@@ -5394,29 +5490,53 @@ function AppShellContent() {
                       </div>
 
                       <div
-                        className="min-h-0 min-w-0 flex-1 overflow-hidden"
-                        style={{ minWidth: `${SPACE_DISPLAY_MIN_WIDTH}px` }}
+                        className={
+                          spaceBrowserFullscreen
+                            ? "fixed inset-0 z-40 overflow-hidden bg-background"
+                            : `min-h-0 min-w-0 overflow-hidden transition-all duration-200 ease-out ${
+                                effectiveSpaceWorkspacePanelCollapsed
+                                  ? "w-0 flex-none"
+                                  : "flex-1"
+                              }`
+                        }
+                        style={
+                          spaceBrowserFullscreen
+                            ? undefined
+                            : effectiveSpaceWorkspacePanelCollapsed
+                              ? { minWidth: 0 }
+                              : { minWidth: `${SPACE_DISPLAY_MIN_WIDTH}px` }
+                        }
                       >
                         {spaceDisplayContent}
                       </div>
                     </section>
 
-                    <div
-                      role="separator"
-                      aria-label="Resize display pane"
-                      aria-orientation="vertical"
-                      onPointerDown={startSpaceDisplayResize}
-                      className="group relative z-10 flex w-2 shrink-0 cursor-col-resize touch-none items-center justify-center"
-                    >
-                      <div className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/8 opacity-0 transition duration-150 group-hover:opacity-100" />
-                    </div>
+                    {!effectiveSpaceWorkspacePanelCollapsed ? (
+                      <div
+                        role="separator"
+                        aria-label="Resize display pane"
+                        aria-orientation="vertical"
+                        onPointerDown={startSpaceDisplayResize}
+                        className="group relative z-10 flex w-2 shrink-0 cursor-col-resize touch-none items-center justify-center"
+                      >
+                        <div className="pointer-events-none absolute left-1/2 top-1/2 h-14 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/8 opacity-0 transition duration-150 group-hover:opacity-100" />
+                      </div>
+                    ) : null}
 
                     <div
-                      className="min-h-0 shrink-0 rounded-xl"
-                      style={{
-                        width: `${spaceAgentPaneWidth}px`,
-                        minWidth: `${MIN_AGENT_CONTENT_WIDTH}px`,
-                      }}
+                      className={`min-h-0 rounded-xl transition-all duration-200 ease-out ${
+                        effectiveSpaceWorkspacePanelCollapsed
+                          ? "flex-1"
+                          : "shrink-0"
+                      }`}
+                      style={
+                        effectiveSpaceWorkspacePanelCollapsed
+                          ? { minWidth: `${MIN_AGENT_CONTENT_WIDTH}px` }
+                          : {
+                              width: `${spaceAgentPaneWidth}px`,
+                              minWidth: `${MIN_AGENT_CONTENT_WIDTH}px`,
+                            }
+                      }
                     >
                       {agentContent}
                     </div>
@@ -5439,30 +5559,49 @@ function AppShellContent() {
         onClose={() => setWorkspaceAppsDialogOpen(false)}
       />
 
-      <SettingsDialog
-        open={settingsDialogOpen}
-        activeSection={settingsDialogSection}
-        appVersion={effectiveAppUpdateStatus?.currentVersion || ""}
-        onSectionChange={(section) => {
-          setSettingsDialogSection(section);
-          if (section !== "submissions") {
-            setSubmissionsFocusId(null);
-          }
-        }}
-        onClose={() => {
-          setSettingsDialogOpen(false);
-          setSubmissionsFocusId(null);
-        }}
-        colorScheme={colorScheme}
-        onColorSchemeChange={handleColorSchemeChange}
-        themeVariant={themeVariant}
-        themeVariants={THEME_VARIANTS}
-        onThemeVariantChange={handleThemeVariantChange}
-        workspaceCardsPerRow={controlCenterCardsPerRow}
-        onWorkspaceCardsPerRowChange={setControlCenterCardsPerRow}
-        onOpenExternalUrl={handleOpenExternalUrl}
-        submissionsFocusId={submissionsFocusId}
-      />
+      {/* Settings is a full-screen route now — covers the entire shell
+          (TopTabsBar + workspace) when active. The previous modal Dialog
+          mount used to sit here. SettingsScreenRoot owns its own scroll
+          + nav rail; this wrapper just covers the surface so the
+          background shell isn't visible behind it. */}
+      {settingsDialogRendered ? (
+        <div
+          data-state={settingsDialogOpen ? "open" : "closed"}
+          onAnimationEnd={(event) => {
+            if (
+              event.target === event.currentTarget &&
+              !settingsDialogOpen
+            ) {
+              setSettingsDialogRendered(false);
+            }
+          }}
+          className="absolute inset-0 z-40 overflow-hidden bg-background duration-200 ease-out data-[state=closed]:animate-out data-[state=open]:animate-in data-[state=closed]:fade-out-0 data-[state=open]:fade-in-0 data-[state=closed]:slide-out-to-bottom-2 data-[state=open]:slide-in-from-bottom-2"
+        >
+          <SettingsScreenRoot
+            activeSection={settingsDialogSection}
+            appVersion={effectiveAppUpdateStatus?.currentVersion || ""}
+            onSectionChange={(section) => {
+              setSettingsDialogSection(section);
+              if (section !== "submissions") {
+                setSubmissionsFocusId(null);
+              }
+            }}
+            onBackToApp={() => {
+              setSettingsDialogOpen(false);
+              setSubmissionsFocusId(null);
+            }}
+            colorScheme={colorScheme}
+            onColorSchemeChange={handleColorSchemeChange}
+            themeVariant={themeVariant}
+            themeVariants={THEME_VARIANTS}
+            onThemeVariantChange={handleThemeVariantChange}
+            workspaceCardsPerRow={controlCenterCardsPerRow}
+            onWorkspaceCardsPerRowChange={setControlCenterCardsPerRow}
+            onOpenExternalUrl={handleOpenExternalUrl}
+            submissionsFocusId={submissionsFocusId}
+          />
+        </div>
+      ) : null}
       {selectedWorkspaceId && (
         <PublishScreen
           onOpenChange={setPublishOpen}

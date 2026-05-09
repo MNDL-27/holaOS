@@ -1,5 +1,8 @@
 # Repository Guidelines
 
+## User Requirements
+- Always use Context7 MCP for library/API documentation, code generation, setup steps, and configuration guidance without requiring an explicit user prompt.
+
 ## Commit & Pull Request Guidelines
 Commit history follows Conventional Commits (`feat:`, `fix:`, `migrate:`, `chore:`, etc.) and must use a detailed, structured message format.
 

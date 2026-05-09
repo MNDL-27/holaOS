@@ -812,15 +812,18 @@ function runtimeToolPromptGuidelines(toolId: RuntimeAgentToolId): string[] {
   }
   if (toolId === "holaboss_update_workspace_instructions") {
     return [
-      "Use `holaboss_update_workspace_instructions` when the user gives durable workspace-wide rules, recurring output templates, or lasting instruction-following constraints that should persist in root `AGENTS.md`.",
+      "Use `holaboss_update_workspace_instructions` when durable workspace knowledge should be recorded in root `AGENTS.md`.",
+      "Record durable user requirements and preferences, verified commands and procedures, stable workspace facts, conventions, decisions, and recurring blockers that future runs should reuse, whether they came from the user, direct inspection, or grounded tool or subagent results.",
+      "Do not record narrow one-off task requests, unresolved hypotheses, partial investigations, or temporary runtime state. Only skip a durable item when the user explicitly says not to record it.",
+      "After recording durable guidance in `AGENTS.md`, if it is conditional, situational, or procedural rather than always-on policy, also create or update a workspace-local skill and keep a short skills index entry in `AGENTS.md`.",
       "Use `read_current` before replacing the managed section when you need to preserve or refine existing workspace instructions.",
-      "Use `append_rule` for concise durable rules, `remove_rule` to retract one, and `replace_managed_section` for structured markdown templates or larger rule sets.",
-      "Do not use this tool for one-off instructions that are clearly scoped only to the current deliverable or turn.",
+      "Use `append_rule` for concise rules, `remove_rule` to retract one, and `replace_managed_section` for structured markdown templates, indexes, or larger rule sets.",
     ];
   }
   if (toolId === "skill") {
     return [
       "Use `skill` when a workspace or embedded skill is relevant and you need its canonical guidance block.",
+      "When creating or updating a workspace-local skill from a recorded requirement, load `skill-creator` when available and follow its canonical `skills/<skill-id>/SKILL.md` format.",
       "Pass the specific skill id or name in `name` instead of paraphrasing the skill body yourself.",
       "Use `args` only for short follow-up instructions that should accompany the skill block.",
     ];

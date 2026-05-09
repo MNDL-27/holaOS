@@ -118,6 +118,10 @@ test("composeBaseAgentPrompt returns ordered runtime prompt layers", () => {
   );
   assert.match(
     prompt.systemPrompt,
+    /Use MCP tools directly, and prefer surfaced MCP\/app tools over browser work, web search, bash, or file inspection when they match the target system, including its URLs\./
+  );
+  assert.match(
+    prompt.systemPrompt,
     /Treat explicit user requirements and verification targets as completion criteria, not optional detail\./
   );
   assert.match(
@@ -158,19 +162,7 @@ test("composeBaseAgentPrompt returns ordered runtime prompt layers", () => {
   );
   assert.match(
     prompt.systemPrompt,
-    /Create or update a workspace-local skill for reusable workflows/
-  );
-  assert.match(
-    prompt.systemPrompt,
-    /do not use skills for unconditional policy or one-off state\./i
-  );
-  assert.match(
-    prompt.systemPrompt,
-    /Put always-on workspace rules in `AGENTS\.md`/i
-  );
-  assert.match(
-    prompt.systemPrompt,
-    /use skills for reusable workflows that load when relevant/i
+    /Use `AGENTS\.md` as the durable workspace ledger\. Keep durable instructions, verified procedures, stable facts, conventions, decisions, and recurring blockers there; turn conditional or situational guidance into indexed local skills, using `skill-creator` when available\./i
   );
   assert.match(prompt.systemPrompt, /Session policy:/);
   assert.match(prompt.systemPrompt, /front-of-house workspace session/i);
@@ -182,7 +174,7 @@ test("composeBaseAgentPrompt returns ordered runtime prompt layers", () => {
   assert.doesNotMatch(prompt.systemPrompt, /Connected MCP tools available now:/);
   assert.doesNotMatch(prompt.systemPrompt, /Skills available now:/);
   assert.doesNotMatch(prompt.systemPrompt, /Connected MCP access: available\./);
-  assert.ok(prompt.systemPrompt.length < 4500);
+  assert.ok(prompt.systemPrompt.length < 4600);
   assert.equal(prompt.contextMessages.length, 1);
   assert.match(prompt.contextMessages.join("\n\n"), /Capability availability snapshot:/);
   assert.match(prompt.contextMessages.join("\n\n"), /Inspect tools: available \(\d+ enabled\)\./);
@@ -222,7 +214,13 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
     extraTools: ["holaboss_delegate_task", "holaboss_get_subagent", "holaboss_list_background_tasks"],
     runtimeToolIds: ["holaboss_delegate_task", "holaboss_get_subagent", "holaboss_list_background_tasks"],
     workspaceSkillIds: [],
-    resolvedMcpToolRefs: [],
+    resolvedMcpToolRefs: [
+      {
+        tool_id: "workspace.lookup",
+        server_id: "workspace",
+        tool_name: "lookup",
+      },
+    ],
     toolServerIdMap: {},
   });
   const delegatedCapabilityManifest = buildAgentCapabilityManifest({
@@ -232,7 +230,13 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
     browserToolIds: ["browser_get_state"],
     runtimeToolIds: ["list_data_tables", "create_dashboard"],
     workspaceSkillIds: [],
-    resolvedMcpToolRefs: [],
+    resolvedMcpToolRefs: [
+      {
+        tool_id: "twitter.twitter_create_post",
+        server_id: "twitter",
+        tool_name: "twitter_create_post",
+      },
+    ],
     toolServerIdMap: {},
     sessionKind: "subagent",
   });
@@ -241,7 +245,13 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
     defaultTools: ["read", "edit"],
     extraTools: ["holaboss_delegate_task", "holaboss_get_subagent", "holaboss_list_background_tasks"],
     workspaceSkillIds: [],
-    resolvedMcpToolRefs: [],
+    resolvedMcpToolRefs: [
+      {
+        tool_id: "workspace.lookup",
+        server_id: "workspace",
+        tool_name: "lookup",
+      },
+    ],
     sessionKind: "workspace_session",
     sessionMode: "code",
     harnessId: "pi",
@@ -286,6 +296,15 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
   assert.match(prompt.systemPrompt, /When the user answers a background-work blocker such as logging in, authorizing, confirming, or providing missing context, resume the waiting child session instead of starting a new task\./);
   assert.match(prompt.systemPrompt, /Treat chat like the user is messaging their assistant in an IM, not like the final deliverable surface\./);
   assert.match(prompt.systemPrompt, /Keep accepted, in-progress, waiting, and completed work clearly separate in how you speak\./);
+  assert.match(prompt.systemPrompt, /Treat the main session as a coordination surface by default\./);
+  assert.match(prompt.systemPrompt, /Kickoff, delegation, and status replies should usually be at most one to two short sentences unless reasoning itself is the user's requested deliverable\./);
+  assert.match(prompt.systemPrompt, /For kickoff and delegation replies, acknowledge the request and state the next action without turning the reply into a mini-analysis, rewrite theory, or speculative plan\./);
+  assert.match(prompt.systemPrompt, /Do not speculate before inspection\./);
+  assert.match(prompt.systemPrompt, /Only surface specific claims that are grounded in the user's message, your direct inspection, tool results, subagent results, or immediate procedural facts about the current run\./);
+  assert.match(prompt.systemPrompt, /Longer prose is allowed when the user explicitly asks for analysis, diagnosis, comparison, strategy, or recommendation in chat, or when you are synthesizing evidence you already gathered\./);
+  assert.match(prompt.systemPrompt, /If the user asked for execution rather than analysis, keep the visible reply brief even when the hidden task brief needs more detail\./);
+  assert.match(prompt.systemPrompt, /Do not expand a narrow request into a broader theory unless the user explicitly asked for that reasoning or you already verified it\./);
+  assert.match(prompt.systemPrompt, /Do not use visible chat to preload hidden assumptions into delegated work\./);
   assert.match(prompt.systemPrompt, /When routing work through `holaboss_delegate_task`, call the tool first and then write at most one user-facing update based on the returned task state\./);
   assert.match(prompt.systemPrompt, /Reserve completion language such as `done`, `finished`, `created`, `sent`, `navigated`, `verified`, or `it's there now`/i);
   assert.match(prompt.systemPrompt, /If delegated work immediately comes back waiting on user input, say it is blocked on that step and ask only for what is needed to continue\./);
@@ -307,8 +326,12 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
   assert.match(prompt.systemPrompt, /missing web, browser, terminal, or other execution-heavy capabilities on the main session as a routing signal to delegate/i);
   assert.match(prompt.systemPrompt, /When the ideal direct tool or integration is missing, do not stop there/i);
   assert.match(prompt.systemPrompt, /try another viable route with available tools/i);
+  assert.match(prompt.systemPrompt, /Prefer surfaced MCP\/app tools over opening the web app, browser exploration, or web research when they can satisfy the request, including when the user supplies a URL for that system; use browser\/web around an MCP-backed system only for UI verification, requested independent confirmation, or after the MCP path is blocked\./);
   assert.match(prompt.systemPrompt, /Do not answer with a capability-apology or manual fallback first when `holaboss_delegate_task` is available/i);
   assert.match(prompt.systemPrompt, /trust the current run and retry the tool when appropriate/i);
+  assert.match(prompt.systemPrompt, /Treat prior tool failures, subagent failures, and access or integration blockers as observations about earlier attempts, not static truth about the current run\./);
+  assert.match(prompt.systemPrompt, /When the user asks to retry, continue, or try again after mutable external state may have changed, prefer a fresh attempt over paraphrasing the previous failure from chat history\./);
+  assert.match(prompt.systemPrompt, /Only restate an earlier access, authorization, or integration blocker after a current attempt or current tool result confirms it still applies\./);
   assert.match(prompt.systemPrompt, /Do not paste long document, HTML, markdown, or report bodies into chat\./);
   assert.ok(
     prompt.promptSections.some(
@@ -328,6 +351,16 @@ test("composeAgentPrompt uses a conversational main-session prompt for workspace
   assert.ok(
     prompt.contextMessages.some((message) =>
       /List Data Tables \(`list_data_tables`\)/.test(message),
+    ),
+  );
+  assert.ok(
+    prompt.contextMessages.some((message) =>
+      /Delegated MCP callable tool aliases for routing only:/.test(message),
+    ),
+  );
+  assert.ok(
+    prompt.contextMessages.some((message) =>
+      /`twitter\.twitter_create_post` -> call `mcp__twitter__twitter_create_post`/.test(message),
     ),
   );
   assert.doesNotMatch(prompt.systemPrompt, /small direct edits inline/);
@@ -388,7 +421,7 @@ test("composeAgentPrompt requires subagent outputs to stay self-contained", () =
   );
   assert.match(
     prompt.systemPrompt,
-    /When surfaced MCP or app tools already match the task, use them as the primary execution path instead of defaulting to bash, file inspection, or browser exploration\./,
+    /When surfaced MCP\/app tools match the task or a provided system URL, use them first instead of defaulting to bash, file inspection, or browser exploration\./,
   );
   assert.match(
     prompt.systemPrompt,
@@ -468,7 +501,7 @@ test("composeAgentPrompt can inject a run-specific routing recovery override for
   assert.match(prompt.systemPrompt, /produce the report artifact/i);
 });
 
-test("composeAgentPrompt instructs main sessions to persist durable workspace rules into AGENTS.md when the tool is available", () => {
+test("composeAgentPrompt instructs main sessions to record durable workspace knowledge into AGENTS.md when the tool is available", () => {
   const capabilityManifest = buildAgentCapabilityManifest({
     defaultTools: ["read"],
     extraTools: ["holaboss_update_workspace_instructions"],
@@ -491,11 +524,50 @@ test("composeAgentPrompt instructs main sessions to persist durable workspace ru
 
   assert.match(
     prompt.systemPrompt,
-    /persist them in root `AGENTS\.md` with `holaboss_update_workspace_instructions`/i,
+    /Record durable workspace knowledge in root `AGENTS\.md` with `holaboss_update_workspace_instructions`/i,
   );
   assert.match(
     prompt.systemPrompt,
-    /Do not update `AGENTS\.md` for instructions that are clearly one-off/i,
+    /durable requirements or preferences, verified commands or procedures, stable facts, conventions, decisions, and recurring blockers/i,
+  );
+  assert.match(
+    prompt.systemPrompt,
+    /Do not record one-off task requests, unresolved hypotheses, partial investigations, or temporary runtime state\./i,
+  );
+});
+
+test("composeBaseAgentPrompt instructs direct sessions to record durable workspace knowledge into AGENTS.md when the tool is available", () => {
+  const capabilityManifest = buildAgentCapabilityManifest({
+    defaultTools: ["read"],
+    extraTools: ["holaboss_update_workspace_instructions"],
+    runtimeToolIds: ["holaboss_update_workspace_instructions"],
+    workspaceSkillIds: [],
+    resolvedMcpToolRefs: [],
+    toolServerIdMap: {},
+  });
+
+  const prompt = composeBaseAgentPrompt("You are concise.", {
+    defaultTools: ["read"],
+    extraTools: ["holaboss_update_workspace_instructions"],
+    workspaceSkillIds: [],
+    resolvedMcpToolRefs: [],
+    sessionKind: "workspace_session",
+    sessionMode: "code",
+    harnessId: "pi",
+    capabilityManifest,
+  });
+
+  assert.match(
+    prompt.systemPrompt,
+    /Record durable workspace knowledge in root `AGENTS\.md` with `holaboss_update_workspace_instructions`/i,
+  );
+  assert.match(
+    prompt.systemPrompt,
+    /durable requirements or preferences, verified commands or procedures, stable facts, conventions, decisions, and recurring blockers/i,
+  );
+  assert.match(
+    prompt.systemPrompt,
+    /Do not record one-off task requests, unresolved hypotheses, partial investigations, or temporary runtime state\./i,
   );
 });
 
