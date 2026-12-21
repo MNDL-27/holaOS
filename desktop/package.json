@@ -93,7 +93,8 @@
     "yaml": "^2.8.3"
   },
   "overrides": {
-    "kysely": "0.28.14"
+    "kysely": "0.28.14",
+    "cross-spawn": ">=7.1.0 <8.0.0"
   },
   "devDependencies": {
     "@electron/rebuild": "^4.0.1",
