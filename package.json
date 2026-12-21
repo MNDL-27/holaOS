@@ -79,5 +79,8 @@
     "runtime/harness-host",
     "runtime/harnesses",
     "runtime/state-store"
-  ]
+  ],
+  "overrides": {
+    "cross-spawn": ">=7.1.0 <8.0.0"
+  }
 }
